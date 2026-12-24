@@ -36,8 +36,21 @@ class OverlayService : Service() {
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
+    private var resultCode: Int = 0
+    private var resultData: Intent? = null
+    private var screenWidth = 0
+    private var screenHeight = 0
+    private var screenDensity = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        intent?.let {
+            if (it.hasExtra("resultCode")) resultCode = it.getIntExtra("resultCode", 0)
+            if (it.hasExtra("resultData")) resultData = it.getParcelableExtra("resultData")
+        }
+        return START_STICKY
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -48,7 +61,17 @@ class OverlayService : Service() {
         } else {
             startForeground(1, buildNotification())
         }
+        setupScreenMetrics()
         showFloatingScanButton()
+    }
+
+    private fun setupScreenMetrics() {
+        val dm = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getRealMetrics(dm)
+        screenWidth = dm.widthPixels
+        screenHeight = dm.heightPixels
+        screenDensity = dm.densityDpi
     }
 
     private fun createNotificationChannel() {
@@ -84,12 +107,97 @@ class OverlayService : Service() {
         lp.x = 30
         lp.y = 200
         btn.setOnClickListener {
-            val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            val intent = mgr.createScreenCaptureIntent()
-            startActivity(intent) // Note: handled via broadcast below if needed
+            captureAndAnalyze()
         }
         windowManager.addView(btn, lp)
         scanButton = btn
+    }
+
+    private fun captureAndAnalyze() {
+        if (resultData == null) {
+            Toast.makeText(this, "Screen capture permission missing — restart from app", Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, "Capturing chart...", Toast.LENGTH_SHORT).show()
+        startProjection()
+    }
+
+    private fun startProjection() {
+        try {
+            val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            mediaProjection = mgr.getMediaProjection(resultCode, resultData!!)
+            if (mediaProjection == null) {
+                Toast.makeText(this, "Projection failed", Toast.LENGTH_SHORT).show()
+                return
+            }
+
+            imageReader = ImageReader.newInstance(screenWidth, screenHeight, PixelFormat.RGBA_8888, 2)
+            virtualDisplay = mediaProjection!!.createVirtualDisplay(
+                "POScannerDisplay",
+                screenWidth, screenHeight, screenDensity,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                imageReader!!.surface, null, null
+            )
+
+            Handler(Looper.getMainLooper()).postDelayed({
+                grabAndSend()
+            }, 300)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Projection error: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun grabAndSend() {
+        try {
+            val image = imageReader?.acquireLatestImage()
+            if (image == null) {
+                Toast.makeText(this, "No image captured", Toast.LENGTH_SHORT).show()
+                stopProjection()
+                return
+            }
+            val planes = image.planes
+            val buffer = planes[0].buffer
+            val pixelStride = planes[0].pixelStride
+            val rowStride = planes[0].rowStride
+            val rowPadding = rowStride - pixelStride * screenWidth
+
+            val bmp = Bitmap.createBitmap(
+                screenWidth + rowPadding / pixelStride,
+                screenHeight, Bitmap.Config.ARGB_8888
+            )
+            bmp.copyPixelsFromBuffer(buffer)
+            image.close()
+            stopProjection()
+
+            val prefs = getSharedPreferences("poscanner", MODE_PRIVATE)
+            val apiKey = prefs.getString("apiKey", "") ?: ""
+            if (apiKey.isBlank()) {
+                Toast.makeText(this, "API key missing", Toast.LENGTH_SHORT).show()
+                return
+            }
+
+            CoroutineScope(Dispatchers.IO).launch {
+                val client = GeminiClient(apiKey)
+                val res = client.analyzeChart(bmp)
+                withContext(Dispatchers.Main) {
+                    showBanner(res.signal, res.confidence, res.reason)
+                }
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Capture error: ${e.message}", Toast.LENGTH_LONG).show()
+            stopProjection()
+        }
+    }
+
+    private fun stopProjection() {
+        try {
+            virtualDisplay?.release()
+            imageReader?.close()
+            mediaProjection?.stop()
+        } catch (_: Exception) {}
+        virtualDisplay = null
+        imageReader = null
+        mediaProjection = null
     }
 
     private fun showBanner(signal: String, confidence: String, reason: String) {
@@ -146,8 +254,6 @@ class OverlayService : Service() {
         super.onDestroy()
         scanButton?.let { windowManager.removeView(it) }
         bannerView?.let { windowManager.removeView(it) }
-        mediaProjection?.stop()
-        virtualDisplay?.release()
-        imageReader?.close()
+        stopProjection()
     }
 }
