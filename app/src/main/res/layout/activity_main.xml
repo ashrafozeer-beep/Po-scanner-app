@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="16dp" android:background="#0b1220">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="PO Scanner (SWARM-style)" android:textColor="#38bdf8"
+        android:textStyle="bold" android:textSize="18sp" android:paddingBottom="12dp"/>
+    <EditText android:id="@+id/apiKeyInput" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:hint="Gemini API key"
+        android:textColor="#e5e7eb" android:textColorHint="#64748b" android:inputType="text"/>
+    <Button android:id="@+id/saveKeyBtn" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:text="Save API Key" android:layout_marginTop="8dp"/>
+    <Button android:id="@+id/overlayBtn" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:text="Enable Overlay Permission" android:layout_marginTop="16dp"/>
+    <Button android:id="@+id/startBtn" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:text="Start Scan Button" android:layout_marginTop="8dp"/>
+    <Button android:id="@+id/stopBtn" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:text="Stop Scan Button" android:layout_marginTop="8dp"/>
+    <TextView android:id="@+id/statusText" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:text="Ready" android:textColor="#94a3b8"
+        android:paddingTop="12dp" android:textSize="12sp"/>
+</LinearLayout>
