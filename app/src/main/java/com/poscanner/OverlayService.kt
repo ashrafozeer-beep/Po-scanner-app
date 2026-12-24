@@ -47,7 +47,14 @@ class OverlayService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         intent?.let {
             if (it.hasExtra("resultCode")) resultCode = it.getIntExtra("resultCode", 0)
-            if (it.hasExtra("resultData")) resultData = it.getParcelableExtra("resultData")
+            if (it.hasExtra("resultData")) {
+                resultData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    it.getParcelableExtra("resultData", Intent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    it.getParcelableExtra("resultData")
+                }
+            }
         }
         return START_STICKY
     }
@@ -56,8 +63,9 @@ class OverlayService : Service() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         createNotificationChannel()
+        // dataSync keeps the floating button alive without crashing
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(1, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            startForeground(1, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             startForeground(1, buildNotification())
         }
@@ -115,10 +123,21 @@ class OverlayService : Service() {
 
     private fun captureAndAnalyze() {
         if (resultData == null) {
-            Toast.makeText(this, "Screen capture permission missing — restart from app", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Restart from app + allow screen capture", Toast.LENGTH_LONG).show()
             return
         }
         Toast.makeText(this, "Capturing chart...", Toast.LENGTH_SHORT).show()
+
+        // On Android 14+, switch foreground service type to mediaProjection right before capture
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                startForeground(1, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            } catch (e: Exception) {
+                Toast.makeText(this, "Service type switch failed: ${e.message}", Toast.LENGTH_LONG).show()
+                return
+            }
+        }
+
         startProjection()
     }
 
@@ -168,6 +187,13 @@ class OverlayService : Service() {
             bmp.copyPixelsFromBuffer(buffer)
             image.close()
             stopProjection()
+
+            // Switch back to dataSync after capture
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    startForeground(1, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                } catch (_: Exception) {}
+            }
 
             val prefs = getSharedPreferences("poscanner", MODE_PRIVATE)
             val apiKey = prefs.getString("apiKey", "") ?: ""
