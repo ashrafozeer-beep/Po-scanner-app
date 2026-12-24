@@ -2,7 +2,10 @@ package com.poscanner
 
 import android.graphics.Bitmap
 import android.util.Base64
-import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -45,15 +48,12 @@ class GeminiClient(private val apiKey: String) {
         val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=$apiKey"
         val request = Request.Builder()
             .url(url)
-            .post(RequestBody.create(
-                MediaType.parse("application/json"),
-                bodyJson.toString()
-            ))
+            .post(bodyJson.toString().toRequestBody("application/json".toMediaType()))
             .build()
 
         return try {
             client.newCall(request).execute().use { resp ->
-                val text = resp.body()?.string() ?: return Result("WAIT", "LOW", "Empty response")
+                val text = resp.body?.string() ?: return Result("WAIT", "LOW", "Empty response")
                 val json = JSONObject(text)
                 val candidates = json.optJSONArray("candidates") ?: return Result("WAIT", "LOW", "No candidates")
                 val first = candidates.getJSONObject(0)
