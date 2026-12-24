@@ -16,6 +16,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <service android:name=".OverlayService" android:foregroundServiceType="dataSync" android:exported="false" />
+        <service android:name=".OverlayService" android:foregroundServiceType="mediaProjection" android:exported="false" />
     </application>
 </manifest>
